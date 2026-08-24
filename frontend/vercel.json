@@ -1,12 +1,7 @@
 {
-  "version": 2,
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "https://sanjeevani-backend.onrender.com/api/:path*"
-    },
-    {
-      "source": "/:(.*)",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ]
