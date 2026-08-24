@@ -1,0 +1,141 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-base: #f8fafc;
+    --bg-card: #ffffff;
+    --bg-muted: #f1f5f9;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #94a3b8;
+    --border-color: #e2e8f0;
+    --input-bg: #ffffff;
+    --shadow-color: rgba(15, 23, 42, 0.05);
+  }
+
+  html.dark {
+    --bg-base: #0f172a;
+    --bg-card: #1e293b;
+    --bg-muted: #1a2744;
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    --border-color: #334155;
+    --input-bg: #1e293b;
+    --shadow-color: rgba(0, 0, 0, 0.3);
+  }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    min-height: 100vh;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  /* Dark mode: white cards → dark cards */
+  html.dark .bg-white {
+    background-color: var(--bg-card) !important;
+    color: var(--text-primary) !important;
+  }
+
+  /* Dark mode: slate-50/100 muted sections */
+  html.dark .bg-slate-50,
+  html.dark .bg-slate-100 {
+    background-color: var(--bg-muted) !important;
+  }
+
+  /* Dark mode: all text-slate-900 → light */
+  html.dark .text-slate-900,
+  html.dark .text-slate-800,
+  html.dark .text-slate-700 {
+    color: var(--text-primary) !important;
+  }
+  html.dark .text-slate-600,
+  html.dark .text-slate-500 {
+    color: var(--text-secondary) !important;
+  }
+  html.dark .text-slate-400 {
+    color: var(--text-muted) !important;
+  }
+
+  /* Dark mode: borders */
+  html.dark .border-slate-100,
+  html.dark .border-slate-200 {
+    border-color: var(--border-color) !important;
+  }
+
+  /* Dark mode: inputs & selects */
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    background-color: var(--input-bg) !important;
+    color: var(--text-primary) !important;
+    border-color: var(--border-color) !important;
+  }
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: var(--text-muted) !important;
+  }
+
+  /* Dark mode: header */
+  html.dark header {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+  }
+
+  /* Dark mode: divide lines */
+  html.dark .divide-slate-100 > * + * {
+    border-color: var(--border-color) !important;
+  }
+
+  /* Dark mode: tab pill background */
+  html.dark .bg-slate-100 {
+    background-color: #1a2744 !important;
+  }
+
+  /* Dark mode: brand-navy text color */
+  html.dark .text-brand-navy {
+    color: #e2e8f0 !important;
+  }
+}
+
+/* Glassmorphism utility */
+.glass {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+html.dark .glass {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Shadow utilities */
+.shadow-premium {
+  box-shadow: 0 4px 20px -2px var(--shadow-color), 0 2px 10px -1px var(--shadow-color);
+}
+
+/* Active status badge animations */
+@keyframes pulse-subtle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.pulse-badge {
+  animation: pulse-subtle 2s infinite ease-in-out;
+}
+
+/* Smooth transitions on theme toggle */
+*, *::before, *::after {
+  transition-property: background-color, border-color, color;
+  transition-duration: 0.15s;
+  transition-timing-function: ease;
+}
+
