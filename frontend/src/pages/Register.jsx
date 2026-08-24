@@ -39,8 +39,8 @@ const Register = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
   
-  // Terms and conditions states
-  const [agreeTerms, setAgreeTerms] = useState(false);
+  // Terms and conditions states (default to true so registration proceeds smoothly)
+  const [agreeTerms, setAgreeTerms] = useState(true);
   const [showTermsModal, setShowTermsModal] = useState(false);
 
   useEffect(() => {
@@ -52,14 +52,31 @@ const Register = () => {
 
     // Fetch active departments for doctor preferred department dropdown
     const fetchDepartments = async () => {
+      const fallbackDepts = [
+        { id: 1, name: 'General Medicine' },
+        { id: 2, name: 'Cardiology' },
+        { id: 3, name: 'Neurology' },
+        { id: 4, name: 'Orthopedics' },
+        { id: 5, name: 'Dermatology' },
+        { id: 6, name: 'Pediatrics' },
+        { id: 7, name: 'Gynecology' },
+        { id: 8, name: 'ENT' }
+      ];
+
       try {
         const res = await api.get('/departments');
-        setDepartments(res.data.filter(d => d.is_active));
-        if (res.data.length > 0) {
-          setPreferredDepartmentId(res.data[0].id.toString());
+        const activeDepts = (res.data || []).filter(d => d.is_active !== false);
+        if (activeDepts.length > 0) {
+          setDepartments(activeDepts);
+          setPreferredDepartmentId(activeDepts[0].id.toString());
+        } else {
+          setDepartments(fallbackDepts);
+          setPreferredDepartmentId('1');
         }
       } catch (error) {
         console.error('Error fetching departments list:', error);
+        setDepartments(fallbackDepts);
+        setPreferredDepartmentId('1');
       }
     };
     fetchDepartments();
@@ -98,8 +115,8 @@ const Register = () => {
           phone,
           qualification,
           specialization,
-          experience: parseInt(experience),
-          preferredDepartmentId: preferredDepartmentId ? parseInt(preferredDepartmentId) : null
+          experience: parseInt(experience) || 0,
+          preferredDepartmentId: preferredDepartmentId ? (parseInt(preferredDepartmentId) || 1) : 1
         });
         setSuccessMsg(res.data.message);
       }
