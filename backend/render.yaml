@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: sanjeevani-backend
+    env: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        value: postgresql://postgres.tfyfnzbkzxtpdzxysxax:sanjeevani*2026@aws-0-ap-southeast-2.pooler.supabase.com:6543/postgres
+      - key: JWT_SECRET
+        value: sanjeevani_ai_secret_key_change_in_production

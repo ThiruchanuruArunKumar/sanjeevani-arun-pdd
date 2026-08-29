@@ -282,17 +282,17 @@ const DoctorDashboard = () => {
       <div className="bg-white rounded-3xl p-8 shadow-premium border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-6 mb-10 text-left">
         <div className="flex items-center gap-5">
           <div className="h-16 w-16 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center font-extrabold text-2xl shadow-inner border border-teal-100">
-            {user.profile?.full_name?.charAt(0)}
+            {user?.profile?.full_name?.charAt(0) || user?.email?.charAt(0)?.toUpperCase() || 'D'}
           </div>
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-extrabold text-brand-navy">{user.profile?.full_name}</h1>
+              <h1 className="text-2xl font-extrabold text-brand-navy">{user?.profile?.full_name || 'Dr. Medical Specialist'}</h1>
               <span className="px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-bold border border-teal-100">
-                {user.profile?.qualification}
+                {user?.profile?.qualification || 'MD Specialist'}
               </span>
             </div>
             <p className="text-slate-400 text-xs mt-1">
-              Specialization: <span className="font-semibold text-slate-600">{user.profile?.specialization}</span> | Department: <span className="font-semibold text-slate-600">{user.profile?.department_name || 'Awaiting Placement'}</span> | Experience: <span className="font-semibold text-slate-600">{user.profile?.experience} Years</span>
+              Specialization: <span className="font-semibold text-slate-600">{user?.profile?.specialization || 'Clinical Medicine'}</span> | Department: <span className="font-semibold text-slate-600">{user?.profile?.department_name || 'Awaiting Placement'}</span> | Experience: <span className="font-semibold text-slate-600">{user?.profile?.experience || '0'} Years</span>
             </p>
           </div>
         </div>

@@ -5,25 +5,29 @@ const { createAuditLog, createNotification } = require('../utils/helpers');
 const searchPatient = async (req, res) => {
   const { query } = req.query;
 
-  if (!query) {
-    return res.status(400).json({ message: 'Search query is required' });
+  if (!query || !query.trim()) {
+    return res.json([]);
   }
 
   try {
+    const q = query.trim();
     // Exclude the logged-in user themselves, search fuzzy matches across name, email, phone, or patient ID
+    // Also include existing connection status with current patient
     const searchRes = await db.query(
-      `SELECT p.id, p.patient_id, p.full_name, p.gender, u.email, p.phone
+      `SELECT p.id, p.patient_id, p.full_name, p.gender, u.email, p.phone,
+              fc.status as connection_status, fc.requester_id as conn_requester_id
        FROM patients p
        JOIN users u ON p.user_id = u.id
+       LEFT JOIN patients current_p ON current_p.user_id = $2
+       LEFT JOIN family_connections fc ON (
+         (fc.requester_id = current_p.id AND fc.target_id = p.id) OR
+         (fc.target_id = current_p.id AND fc.requester_id = p.id)
+       )
        WHERE (p.patient_id ILIKE $1 OR u.email ILIKE $1 OR p.phone ILIKE $1 OR p.full_name ILIKE $1)
          AND p.user_id != $2
        LIMIT 10`,
-      [`%${query}%`, req.user.id]
+      [`%${q}%`, req.user.id]
     );
-
-    if (searchRes.rows.length === 0) {
-      return res.status(404).json({ message: 'No patient found matching the search criteria' });
-    }
 
     res.json(searchRes.rows);
   } catch (error) {
@@ -37,6 +41,11 @@ const sendConnectionRequest = async (req, res) => {
   const { targetPatientId } = req.body;
 
   try {
+    const targetIdInt = parseInt(targetPatientId);
+    if (isNaN(targetIdInt)) {
+      return res.status(400).json({ message: 'Invalid target patient ID' });
+    }
+
     // 1. Get requester patient details
     const reqPatientRes = await db.query('SELECT id, full_name, patient_id FROM patients WHERE user_id = $1', [req.user.id]);
     if (reqPatientRes.rows.length === 0) {
@@ -45,11 +54,11 @@ const sendConnectionRequest = async (req, res) => {
     const requester = reqPatientRes.rows[0];
 
     // 2. Validate target patient
-    if (requester.id === targetPatientId) {
+    if (requester.id === targetIdInt) {
       return res.status(400).json({ message: 'You cannot connect with yourself' });
     }
 
-    const targetPatientRes = await db.query('SELECT id, user_id, full_name FROM patients WHERE id = $1', [targetPatientId]);
+    const targetPatientRes = await db.query('SELECT id, user_id, full_name FROM patients WHERE id = $1', [targetIdInt]);
     if (targetPatientRes.rows.length === 0) {
       return res.status(404).json({ message: 'Target patient profile not found' });
     }
@@ -64,7 +73,27 @@ const sendConnectionRequest = async (req, res) => {
     );
 
     if (connCheck.rows.length > 0) {
-      return res.status(400).json({ message: 'A connection request between these accounts already exists or is accepted.' });
+      const existing = connCheck.rows[0];
+      if (existing.status === 'PENDING') {
+        return res.status(400).json({ message: 'A connection request between these accounts is already pending.' });
+      } else if (existing.status === 'ACCEPTED') {
+        return res.status(400).json({ message: 'You are already connected with this family member.' });
+      } else if (existing.status === 'REJECTED') {
+        // Re-send request if previously rejected
+        await db.query(
+          `UPDATE family_connections SET requester_id = $1, target_id = $2, status = 'PENDING', updated_at = NOW() WHERE id = $3`,
+          [requester.id, target.id, existing.id]
+        );
+
+        await createNotification(
+          target.user_id,
+          `Family Connection Request received from ${requester.full_name} (${requester.patient_id}).`,
+          'FAMILY_REQUEST',
+          existing.id
+        );
+
+        return res.status(200).json({ message: 'Family connection request re-sent successfully!' });
+      }
     }
 
     // 4. Create request
@@ -88,7 +117,7 @@ const sendConnectionRequest = async (req, res) => {
       'SEND_FAMILY_REQUEST',
       'family_connections',
       newConn.rows[0].id,
-      `Sent family request to patient ID ${targetPatientId}`
+      `Sent family request to patient ID ${targetIdInt}`
     );
 
     res.status(201).json({ message: 'Family connection request sent successfully!' });
@@ -135,13 +164,13 @@ const getConnections = async (req, res) => {
       `SELECT fc.id, fc.created_at,
               p.id as family_patient_id, p.patient_id, p.full_name, p.gender, p.phone, u.email,
               -- Check permissions where family member is the owner (sharer) and we are the recipient
-              fp_incoming.share_prescriptions as can_view_prescriptions,
-              fp_incoming.share_history as can_view_history,
-              fp_incoming.share_sensitive as can_view_sensitive,
+              COALESCE(fp_incoming.share_prescriptions, false) as can_view_prescriptions,
+              COALESCE(fp_incoming.share_history, false) as can_view_history,
+              COALESCE(fp_incoming.share_sensitive, false) as can_view_sensitive,
               -- Check permissions where we are the owner (sharer) and family member is the recipient
-              fp_outgoing.share_prescriptions as share_prescriptions,
-              fp_outgoing.share_history as share_history,
-              fp_outgoing.share_sensitive as share_sensitive
+              COALESCE(fp_outgoing.share_prescriptions, false) as share_prescriptions,
+              COALESCE(fp_outgoing.share_history, false) as share_history,
+              COALESCE(fp_outgoing.share_sensitive, false) as share_sensitive
        FROM family_connections fc
        JOIN patients p ON (fc.requester_id = p.id AND fc.target_id = $1) OR (fc.target_id = p.id AND fc.requester_id = $1)
        JOIN users u ON p.user_id = u.id
@@ -286,13 +315,17 @@ const updatePermissions = async (req, res) => {
       return res.status(404).json({ message: 'Active family connection not found' });
     }
 
+    const sPresc = Boolean(sharePrescriptions);
+    const sHist = Boolean(shareHistory);
+    const sSens = Boolean(shareSensitive);
+
     // Upsert permission row for this connection and user (sharer)
     await db.query(
       `INSERT INTO family_permissions (connection_id, sharer_id, share_prescriptions, share_history, share_sensitive, updated_at)
        VALUES ($1, $2, $3, $4, $5, NOW())
        ON CONFLICT (connection_id, sharer_id) 
        DO UPDATE SET share_prescriptions = $3, share_history = $4, share_sensitive = $5, updated_at = NOW()`,
-      [id, patientId, sharePrescriptions, shareHistory, shareSensitive]
+      [id, patientId, sPresc, sHist, sSens]
     );
 
     await createAuditLog(
@@ -301,7 +334,7 @@ const updatePermissions = async (req, res) => {
       'UPDATE_FAMILY_PERMISSIONS',
       'family_permissions',
       id,
-      `Updated sharing rights: Prescriptions=${sharePrescriptions}, History=${shareHistory}, Sensitive=${shareSensitive}`
+      `Updated sharing rights: Prescriptions=${sPresc}, History=${sHist}, Sensitive=${sSens}`
     );
 
     res.json({ message: 'Medical sharing permissions updated successfully!' });

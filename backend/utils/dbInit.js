@@ -70,6 +70,7 @@ const createTablesSql = `
     scheduled_time VARCHAR(50),
     meeting_instructions TEXT,
     cancel_reason TEXT,
+    suffering_days VARCHAR(255),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
@@ -337,6 +338,7 @@ const initDatabase = async () => {
   try {
     console.log('Initializing database schema on Supabase...');
     await db.query(createTablesSql);
+    await db.query('ALTER TABLE appointments ADD COLUMN IF NOT EXISTS suffering_days VARCHAR(255);');
     console.log('Database tables verified/created successfully.');
     
     await seedData();

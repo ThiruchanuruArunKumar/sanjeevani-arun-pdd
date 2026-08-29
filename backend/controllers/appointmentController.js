@@ -18,7 +18,9 @@ const requestAppointment = async (req, res) => {
     severity,
     description,
     preferredDate,
-    preferredTime
+    preferredTime,
+    sufferingDays,
+    suffering_days
   } = req.body;
 
   try {
@@ -31,12 +33,13 @@ const requestAppointment = async (req, res) => {
     const patientName = patRes.rows[0].full_name;
 
     const status = 'SUBMITTED_TO_ADMIN';
+    const sufferingVal = sufferingDays || suffering_days || null;
 
     // Insert appointment
     const newAppt = await db.query(
-      `INSERT INTO appointments (patient_id, symptoms, condition, severity, description, preferred_date, preferred_time, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [patientId, symptoms, condition, severity, description, preferredDate, preferredTime, status]
+      `INSERT INTO appointments (patient_id, symptoms, condition, severity, description, preferred_date, preferred_time, status, suffering_days)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [patientId, symptoms, condition || symptoms, severity, description, preferredDate, preferredTime, status, sufferingVal]
     );
     const appointmentId = newAppt.rows[0].id;
 
@@ -81,7 +84,7 @@ const getAppointments = async (req, res) => {
       // Admin sees everything, with filters
       const { departmentId, doctorId, status, date } = req.query;
       let queryStr = `
-        SELECT a.*, p.full_name as patient_name, p.patient_id as patient_id_str,
+        SELECT a.*, p.full_name as patient_name, p.patient_id as patient_id_str, p.dob, p.gender, p.phone, p.blood_group,
                d.full_name as doctor_name, dept.name as department_name
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
@@ -130,9 +133,9 @@ const getAppointments = async (req, res) => {
          FROM appointments a
          JOIN patients p ON a.patient_id = p.id
          LEFT JOIN departments dept ON a.department_id = dept.id
-         WHERE a.doctor_id = $1 AND a.department_id = $2
-         ORDER BY a.scheduled_date ASC, a.created_at DESC`,
-        [doctorId, deptId]
+         WHERE a.doctor_id = $1
+         ORDER BY a.created_at DESC`,
+        [doctorId]
       );
       return res.json(appts.rows);
 

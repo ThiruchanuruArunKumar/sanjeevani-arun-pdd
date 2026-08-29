@@ -872,13 +872,19 @@ const AdminDashboard = () => {
                     appointments.filter(a => a.status === 'SUBMITTED_TO_ADMIN').map(appt => (
                       <div 
                         key={appt.id}
-                        onClick={() => { setSelectedAppt(appt); fetchDoctorsForTriage(departments[0]?.id || 1, appt.preferred_date, appt.preferred_time); }}
+                        onClick={() => {
+                          setSelectedAppt(appt);
+                          const firstDeptId = departments[0]?.id || 1;
+                          setTriageForm(f => ({ ...f, departmentId: firstDeptId.toString() }));
+                          fetchDoctorsForTriage(firstDeptId, appt.preferred_date, appt.preferred_time);
+                        }}
                         className={`p-4 rounded-2xl border transition-all cursor-pointer flex justify-between items-center gap-4 ${selectedAppt?.id === appt.id ? 'border-blue-500 bg-blue-50/10' : 'border-slate-100 hover:border-slate-200'}`}
                       >
                         <div>
                           <span className="font-bold text-slate-950 text-sm">{appt.patient_name}</span>
-                          <span className="text-[10px] text-slate-400 block mt-0.5">Symptoms: {appt.symptoms}</span>
-                          <span className="text-[10px] text-brand-navy font-semibold block mt-1">📅 {new Date(appt.preferred_date).toLocaleDateString()} at {appt.preferred_time}</span>
+                          <span className="text-[10px] text-slate-400 block mt-0.5">Reason: {appt.condition || appt.symptoms}</span>
+                          <span className="text-[10px] text-amber-700 font-medium block">Suffering: {appt.suffering_days || appt.sufferingDays || 'N/A'}</span>
+                          <span className="text-[10px] text-brand-navy font-semibold block mt-0.5">📅 {new Date(appt.preferred_date).toLocaleDateString()} at {appt.preferred_time}</span>
                         </div>
                         <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${severityBadge(appt.severity)}`}>
                           {appt.severity}
@@ -893,11 +899,51 @@ const AdminDashboard = () => {
               <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-premium">
                 {selectedAppt ? (
                   <div>
-                    <h3 className="font-extrabold text-base text-brand-navy mb-1">Triage Case Routing</h3>
-                    <div className="p-3.5 bg-blue-50/50 border border-blue-100 rounded-2xl mb-5 text-xs">
-                      <span className="font-bold text-blue-900 block mb-1">Patient Requested Slot:</span>
-                      <p className="text-blue-700 font-semibold">📅 {new Date(selectedAppt.preferred_date).toLocaleDateString()} at 🕐 {selectedAppt.preferred_time}</p>
-                      <p className="text-slate-500 text-[11px] mt-1">Symptoms/Notes: "{selectedAppt.description || selectedAppt.symptoms || 'No additional notes'}"</p>
+                    <h3 className="font-extrabold text-base text-brand-navy mb-3">Triage Case Review & Doctor Assignment</h3>
+                    
+                    {/* Detailed Patient Review Card */}
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl mb-5 space-y-3">
+                      <div className="flex justify-between items-start border-b border-slate-200 pb-3">
+                        <div>
+                          <h4 className="font-extrabold text-slate-900 text-sm">{selectedAppt.patient_name}</h4>
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            Patient ID: <span className="font-bold text-slate-700">{selectedAppt.patient_id_str || `#${selectedAppt.patient_id}`}</span> 
+                            {selectedAppt.gender && ` • ${selectedAppt.gender}`}
+                            {selectedAppt.dob && ` • Age ${new Date().getFullYear() - new Date(selectedAppt.dob).getFullYear()}`}
+                            {selectedAppt.blood_group && ` • Blood: ${selectedAppt.blood_group}`}
+                            {selectedAppt.phone && ` • 📞 ${selectedAppt.phone}`}
+                          </p>
+                        </div>
+                        <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${severityBadge(selectedAppt.severity)}`}>
+                          {selectedAppt.severity} Severity
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="p-2.5 bg-white rounded-xl border border-slate-100">
+                          <span className="font-bold text-slate-400 block text-[10px] uppercase tracking-wider mb-0.5">Health Reason / Condition</span>
+                          <span className="font-bold text-brand-navy">{selectedAppt.condition || selectedAppt.symptoms || 'General Consultation'}</span>
+                        </div>
+                        <div className="p-2.5 bg-white rounded-xl border border-slate-100">
+                          <span className="font-bold text-slate-400 block text-[10px] uppercase tracking-wider mb-0.5">Duration of Suffering</span>
+                          <span className="font-bold text-amber-700">⏱️ {selectedAppt.suffering_days || selectedAppt.sufferingDays || 'Not specified'}</span>
+                        </div>
+                        <div className="p-2.5 bg-white rounded-xl border border-slate-100">
+                          <span className="font-bold text-slate-400 block text-[10px] uppercase tracking-wider mb-0.5">Reported Symptoms</span>
+                          <span className="font-semibold text-slate-700">{selectedAppt.symptoms || 'None listed'}</span>
+                        </div>
+                        <div className="p-2.5 bg-white rounded-xl border border-slate-100">
+                          <span className="font-bold text-slate-400 block text-[10px] uppercase tracking-wider mb-0.5">Requested Slot</span>
+                          <span className="font-semibold text-blue-700">📅 {new Date(selectedAppt.preferred_date).toLocaleDateString()} at 🕐 {selectedAppt.preferred_time}</span>
+                        </div>
+                      </div>
+
+                      {selectedAppt.description && (
+                        <div className="p-2.5 bg-amber-50/60 border border-amber-100 rounded-xl text-xs">
+                          <span className="font-bold text-amber-900 block text-[10px] uppercase tracking-wider mb-0.5">Patient Notes / Details</span>
+                          <p className="text-amber-900 font-medium leading-relaxed">"{selectedAppt.description}"</p>
+                        </div>
+                      )}
                     </div>
 
                     <form onSubmit={handleTriageSubmit} className="space-y-5 text-xs">

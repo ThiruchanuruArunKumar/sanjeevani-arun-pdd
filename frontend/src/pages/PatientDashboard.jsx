@@ -37,7 +37,7 @@ const PatientDashboard = () => {
   
   // Form submission states
   const [apptForm, setApptForm] = useState({
-    symptoms: '', condition: '', severity: 'LOW', description: '', preferredDate: '', preferredTime: ''
+    symptoms: '', condition: '', sufferingDays: '', severity: 'LOW', description: '', preferredDate: '', preferredTime: ''
   });
   
   const [feedbackForm, setFeedbackForm] = useState({
@@ -47,6 +47,7 @@ const PatientDashboard = () => {
   const [familySearchQuery, setFamilySearchQuery] = useState('');
   const [familySearchResult, setFamilySearchResult] = useState([]);
   const [familySearchError, setFamilySearchError] = useState('');
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
 
   const [showSosModal, setShowSosModal] = useState(false);
   const [sosForm, setSosForm] = useState({ symptoms: '', departmentId: '', doctorId: '' });
@@ -157,6 +158,31 @@ const PatientDashboard = () => {
     return () => clearTimeout(delayDebounce);
   }, [familySearchQuery]);
 
+  // Global search filtering helpers
+  const filteredAppointments = appointments.filter(a => {
+    if (!globalSearchQuery.trim()) return true;
+    const q = globalSearchQuery.toLowerCase();
+    return (
+      (a.symptoms && a.symptoms.toLowerCase().includes(q)) ||
+      (a.condition && a.condition.toLowerCase().includes(q)) ||
+      (a.doctor_name && a.doctor_name.toLowerCase().includes(q)) ||
+      (a.department_name && a.department_name.toLowerCase().includes(q)) ||
+      (a.status && a.status.toLowerCase().includes(q)) ||
+      (a.severity && a.severity.toLowerCase().includes(q))
+    );
+  });
+
+  const filteredRecords = records.filter(r => {
+    if (!globalSearchQuery.trim()) return true;
+    const q = globalSearchQuery.toLowerCase();
+    return (
+      (r.diagnosis && r.diagnosis.toLowerCase().includes(q)) ||
+      (r.doctor_name && r.doctor_name.toLowerCase().includes(q)) ||
+      (r.department_name && r.department_name.toLowerCase().includes(q)) ||
+      (r.symptoms && r.symptoms.toLowerCase().includes(q))
+    );
+  });
+
   // Handle appointment details view (triggers history fetch)
   const viewAppointmentDetails = async (appt) => {
     setSelectedAppt(appt);
@@ -188,7 +214,7 @@ const PatientDashboard = () => {
       await api.post('/appointments', apptForm);
       setSuccessMsg('Appointment request submitted successfully!');
       setShowRequestModal(false);
-      setApptForm({ symptoms: '', condition: '', severity: 'LOW', description: '', preferredDate: '', preferredTime: '' });
+      setApptForm({ symptoms: '', condition: '', sufferingDays: '', severity: 'LOW', description: '', preferredDate: '', preferredTime: '' });
       fetchData();
     } catch (error) {
       setErrorMsg(error.response?.data?.message || 'Failed to submit appointment request.');
@@ -312,9 +338,9 @@ const PatientDashboard = () => {
     if (!conn) return;
 
     const body = {
-      sharePrescriptions: flagName === 'share_prescriptions' ? value : conn.share_prescriptions,
-      shareHistory: flagName === 'share_history' ? value : conn.share_history,
-      shareSensitive: flagName === 'share_sensitive' ? value : conn.share_sensitive
+      sharePrescriptions: flagName === 'share_prescriptions' ? value : Boolean(conn.share_prescriptions),
+      shareHistory: flagName === 'share_history' ? value : Boolean(conn.share_history),
+      shareSensitive: flagName === 'share_sensitive' ? value : Boolean(conn.share_sensitive)
     };
 
     try {
@@ -424,6 +450,28 @@ const PatientDashboard = () => {
             <AlertCircle size={16} />
             EMERGENCY SOS
           </button>
+        </div>
+      </div>
+
+      {/* Global Search Bar */}
+      <div className="mb-8 relative">
+        <div className="relative flex items-center">
+          <Search size={18} className="absolute left-4 text-slate-400 pointer-events-none" />
+          <input
+            type="text"
+            value={globalSearchQuery}
+            onChange={(e) => setGlobalSearchQuery(e.target.value)}
+            className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-white border border-slate-200 dark:border-slate-700 dark:bg-slate-800 text-slate-800 dark:text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-sm transition-all"
+            placeholder="Search appointments, diagnoses, doctors, prescriptions, or family members..."
+          />
+          {globalSearchQuery && (
+            <button
+              onClick={() => setGlobalSearchQuery('')}
+              className="absolute right-4 text-slate-400 hover:text-slate-600 font-bold text-sm"
+            >
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
@@ -561,13 +609,13 @@ const PatientDashboard = () => {
                   {/* Appointments list */}
                   <div className="bg-white p-8 rounded-3xl shadow-premium border border-slate-100 h-fit">
                     <h3 className="font-extrabold text-lg text-brand-navy mb-5">Your Appointment Cases</h3>
-                    {appointments.length === 0 ? (
+                    {filteredAppointments.length === 0 ? (
                       <div className="p-8 text-center border-2 border-dashed border-slate-100 rounded-2xl text-slate-400 text-xs">
-                        No appointments requested yet.
+                        {globalSearchQuery ? `No appointments matching "${globalSearchQuery}"` : 'No appointments requested yet.'}
                       </div>
                     ) : (
                       <div className="space-y-4 max-h-[500px] overflow-y-auto pr-2">
-                        {appointments.map(appt => (
+                        {filteredAppointments.map(appt => (
                           <div 
                             key={appt.id} 
                             onClick={() => viewAppointmentDetails(appt)}
@@ -737,13 +785,13 @@ const PatientDashboard = () => {
                   {/* Records List */}
                   <div className="bg-white p-8 rounded-3xl shadow-premium border border-slate-100 h-fit">
                     <h3 className="font-extrabold text-lg text-brand-navy mb-5">Your Medical History Summary</h3>
-                    {records.length === 0 ? (
+                    {filteredRecords.length === 0 ? (
                       <div className="p-8 text-center border-2 border-dashed border-slate-100 rounded-2xl text-slate-400 text-xs">
-                        No medical records archived.
+                        {globalSearchQuery ? `No medical records matching "${globalSearchQuery}"` : 'No medical records archived.'}
                       </div>
                     ) : (
                       <div className="space-y-4 max-h-[500px] overflow-y-auto pr-2">
-                        {records.map(rec => (
+                        {filteredRecords.map(rec => (
                           <div 
                             key={rec.id}
                             onClick={() => viewRecordDetails(rec.id)}
@@ -937,13 +985,34 @@ const PatientDashboard = () => {
                                 <p className="text-xs text-slate-400">ID: {result.patient_id} · {result.email}</p>
                               </div>
                             </div>
-                            <button
-                              onClick={() => sendFamilyRequest(result.id)}
-                              disabled={actionLoading}
-                              className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-all whitespace-nowrap disabled:opacity-60"
-                            >
-                              + Add Family Member
-                            </button>
+                            {(() => {
+                              const isConnected = result.connection_status === 'ACCEPTED' || familyData.activeConnections.some(c => c.family_patient_id === result.id);
+                              const isPending = result.connection_status === 'PENDING' || familyData.outgoingRequests.some(r => r.target_patient_id === result.id) || familyData.incomingRequests.some(r => r.requester_patient_id === result.id);
+
+                              if (isConnected) {
+                                return (
+                                  <span className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-emerald-700 bg-emerald-100 border border-emerald-200 flex items-center gap-1.5">
+                                    <CheckCircle size={14} /> Connected
+                                  </span>
+                                );
+                              }
+                              if (isPending) {
+                                return (
+                                  <span className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-amber-700 bg-amber-100 border border-amber-200 flex items-center gap-1.5">
+                                    <Clock size={14} /> Request Pending
+                                  </span>
+                                );
+                              }
+                              return (
+                                <button
+                                  onClick={() => sendFamilyRequest(result.id)}
+                                  disabled={actionLoading}
+                                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-all whitespace-nowrap disabled:opacity-60"
+                                >
+                                  + Add Family Member
+                                </button>
+                              );
+                            })()}
                           </div>
                         ))}
                       </div>
@@ -1282,7 +1351,18 @@ const PatientDashboard = () => {
             </div>
             
             <form onSubmit={handleRequestSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Health Reason / Problem</label>
+                  <input
+                    type="text"
+                    required
+                    value={apptForm.condition}
+                    onChange={(e) => setApptForm(a => ({ ...a, condition: e.target.value }))}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-sm transition-all"
+                    placeholder="e.g., High Fever & Body Ache"
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 mb-1.5">Symptoms</label>
                   <input
@@ -1291,18 +1371,18 @@ const PatientDashboard = () => {
                     value={apptForm.symptoms}
                     onChange={(e) => setApptForm(a => ({ ...a, symptoms: e.target.value }))}
                     className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-sm transition-all"
-                    placeholder="e.g., Chest Pain, Fever"
+                    placeholder="e.g., Chills, Headache, Fatigue"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">Condition/Problem</label>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1.5">How many days suffering?</label>
                   <input
                     type="text"
                     required
-                    value={apptForm.condition}
-                    onChange={(e) => setApptForm(a => ({ ...a, condition: e.target.value }))}
+                    value={apptForm.sufferingDays}
+                    onChange={(e) => setApptForm(a => ({ ...a, sufferingDays: e.target.value }))}
                     className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-sm transition-all"
-                    placeholder="e.g., Possible Infection"
+                    placeholder="e.g., 3 days, 1 week"
                   />
                 </div>
               </div>
