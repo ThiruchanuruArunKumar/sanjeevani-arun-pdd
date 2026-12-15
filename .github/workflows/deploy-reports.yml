@@ -1,6 +1,8 @@
-name: Deploy Test Reports to GitHub Pages
+name: Deploy Web App & Reports to GitHub Pages
 
 on:
+  push:
+    branches: [ main, master ]
   workflow_dispatch:
   workflow_run:
     workflows: [ "Android App E2E Automation & Reporting" ]
@@ -11,17 +13,45 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
-  deploy-reports:
-    name: Publish Latest & Historical Reports to GitHub Pages
+  build-and-deploy:
+    name: Build Frontend & Publish Web App + Test Reports to GitHub Pages
     runs-on: ubuntu-latest
     if: github.event.workflow_run.conclusion != 'cancelled'
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Download Latest E2E Artifacts
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Build Frontend Web App for GitHub Pages
+        run: |
+          REPO_NAME="${{ github.event.repository.name }}"
+          BASE_PATH="/${REPO_NAME}"
+          cd frontend
+          npm ci || npm install
+          VITE_BASE_PATH="${BASE_PATH}" VITE_API_URL="https://sanjeevani-backend-keei.onrender.com/api" npm run build -- --base="${BASE_PATH}/"
+          cp dist/index.html dist/404.html
+
+      - name: Download Latest Android E2E Artifacts (if triggered by workflow_run)
         if: github.event_name == 'workflow_run'
         uses: actions/download-artifact@v4
         continue-on-error: true
@@ -31,7 +61,7 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           path: downloaded-reports
 
-      - name: Stage Reports & Preserve History
+      - name: Stage Web App & Historical Test Reports
         run: |
           BUILD_NUM="${{ github.event.workflow_run.run_number || github.run_number }}"
           BUILD_ID=$(printf "build-%03d" "${BUILD_NUM}")
@@ -40,11 +70,18 @@ jobs:
 
           mkdir -p pages-dist/reports/latest "pages-dist/reports/history/${BUILD_ID}"
 
+          # Copy built React web app to Pages root
+          cp -r frontend/dist/* pages-dist/
+
+          # Preserve previous gh-pages report history if available
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
             git fetch origin gh-pages
             git worktree add gh-pages-prev origin/gh-pages
             if [ -d "gh-pages-prev/reports/history" ]; then
               cp -r gh-pages-prev/reports/history/* pages-dist/reports/history/ || true
+            fi
+            if [ -d "gh-pages-prev/reports/latest" ] && [ ! -d "$SRC_DIR/HTML" ]; then
+              cp -r gh-pages-prev/reports/latest/* pages-dist/reports/latest/ || true
             fi
           fi
 
@@ -53,13 +90,22 @@ jobs:
           mkdir -p pages-dist/reports/latest/screenshots pages-dist/reports/latest/logs
           cp -r "$SRC_DIR/Screenshots/"* pages-dist/reports/latest/screenshots/ 2>/dev/null || true
           cp -r "$SRC_DIR/Logs/"* pages-dist/reports/latest/logs/ 2>/dev/null || true
-          cp -r pages-dist/reports/latest/* "pages-dist/reports/history/${BUILD_ID}/" || true
-          echo "<!doctype html><meta http-equiv='refresh' content='0;url=./reports/latest/execution-report.html'>" > pages-dist/index.html
+          cp -r pages-dist/reports/latest/* "pages-dist/reports/history/${BUILD_ID}/" 2>/dev/null || true
+          touch pages-dist/.nojekyll
 
-      - name: Publish to gh-pages
+      - name: Archive History on gh-pages Branch
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./pages-dist
           publish_branch: gh-pages
           keep_files: false
+
+      - name: Upload GitHub Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./pages-dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

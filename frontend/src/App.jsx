@@ -48,7 +48,7 @@ const App = () => {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <Router>
+        <Router basename={import.meta.env.VITE_BASE_PATH || '/'}>
           <div className="bg-slate-50 dark:bg-slate-900 min-h-screen flex flex-col justify-between transition-colors duration-300">
           <Header />
           <main className="flex-grow">

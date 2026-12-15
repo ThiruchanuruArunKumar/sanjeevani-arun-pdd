@@ -106,7 +106,8 @@ jobs:
 
             echo "=== Stage 9 & 10: Register UiAutomator2 Driver, Start Appium Server & Verify Health ==="
             cd appium-tests
-            export APPIUM_HOME="$(pwd)"
+            mkdir -p "$HOME/.appium"
+            export APPIUM_HOME="$HOME/.appium"
             npx appium driver list --installed 2>&1 | grep -q "uiautomator2" || npx appium driver install uiautomator2
             nohup npx appium --port 4723 --relaxed-security > appium-server.log 2>&1 &
             timeout 60 bash -c 'until curl -sf http://127.0.0.1:4723/status | grep -q "\"ready\":true"; do sleep 2; done'
@@ -119,7 +120,10 @@ jobs:
             export APPIUM_WORKERS="1"
             export APPIUM_RETRIES="1"
             export APPIUM_MAX_TESTS="310"
-            npm test || E2E_EXIT=$?
+            set +e
+            npm test
+            E2E_EXIT=$?
+            set -e
 
             echo "=== Stage 12 & 13: Capture Logs ==="
             cd ..
