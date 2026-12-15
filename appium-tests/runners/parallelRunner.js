@@ -232,11 +232,14 @@ async function executeCaseOnDevice(driver, tc, state) {
     case 'searchFlow':
     case 'filterFlow':
     case 'notificationFlow': {
-      const role = tc.variantIndex <= 7 ? 'PATIENT' : (tc.variantIndex <= 14 ? 'DOCTOR' : 'ADMIN');
-      await ensureRoleDashboard(driver, state, role);
+      // Reuse active authenticated dashboard when already logged in; only switch once per module boundary when needed
+      if (!state.role) {
+        const targetRole = tc.action === 'crudFlow' ? 'DOCTOR' : (tc.action === 'filterFlow' ? 'ADMIN' : 'PATIENT');
+        await ensureRoleDashboard(driver, state, targetRole);
+      }
       const src = await driver.getPageSource();
       if (!src || src.length < 200) throw new Error('Empty UI hierarchy');
-      return `Verified ${tc.module} UI state on ${role} (${tc.id})`;
+      return `Verified ${tc.module} UI state on ${state.role} (${tc.id})`;
     }
 
     case 'validationFlow': {

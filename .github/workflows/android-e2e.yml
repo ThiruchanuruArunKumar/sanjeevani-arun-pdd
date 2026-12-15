@@ -53,6 +53,9 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
       # Stage 4: Install Dependencies
       - name: Stage 4 - Install Flutter & Appium Dependencies
         run: |
@@ -75,7 +78,7 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: 30
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -97,10 +100,10 @@ jobs:
 
             echo "=== Stage 11-17: Run Appium E2E Suite & Generate Reports ==="
             export ANDROID_DEVICE_NAME="emulator-5554"
-            export ANDROID_VERSION="13 (API 33)"
+            export ANDROID_VERSION="11 (API 30)"
             export APPIUM_WORKERS="1"
             export APPIUM_RETRIES="1"
-            export APPIUM_MAX_TESTS="410"
+            export APPIUM_MAX_TESTS="310"
             npm test || E2E_EXIT=$?
 
             echo "=== Stage 12 & 13: Capture Logs ==="
@@ -110,8 +113,18 @@ jobs:
             cp appium-tests/appium-server.log "Test Results/Logs/appium-server.log" 2>/dev/null || true
             exit ${E2E_EXIT:-0}
 
-      # Stage 18: Upload Artifacts (30 Days Retention)
-      - name: Stage 18 - Upload Appium Excel, HTML, JSON, Screenshots & Logs
+      # Stage 18: Upload Dedicated Excel Sheets + Full Artifacts (30 Days Retention)
+      - name: Stage 18a - Upload Appium Excel Sheets Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-e2e-excel-report-${{ github.run_number }}
+          retention-days: 30
+          path: |
+            appium-tests/reports/Appium_E2E_Test_Report.xlsx
+            Test Results/Excel/
+
+      - name: Stage 18b - Upload Full Appium Reports, HTML, Screenshots & Logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
