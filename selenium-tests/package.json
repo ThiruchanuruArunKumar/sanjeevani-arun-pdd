@@ -1,0 +1,13 @@
+{
+  "name": "sanjeevani-selenium-tests",
+  "version": "1.0.0",
+  "description": "Selenium WebDriver E2E Functional Test Suite (300+ Test Cases) for Sanjeevani AI Web Frontend",
+  "main": "tests/login-test.js",
+  "scripts": {
+    "test": "node tests/login-test.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.29.0"
+  }
+}

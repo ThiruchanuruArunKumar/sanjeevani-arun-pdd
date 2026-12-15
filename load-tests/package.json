@@ -1,0 +1,12 @@
+{
+  "name": "sanjeevani-load-tests",
+  "version": "1.0.0",
+  "description": "100-VU Baseline and Load Testing Suite for Sanjeevani AI Backend",
+  "main": "load-test.js",
+  "scripts": {
+    "test": "node load-test.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

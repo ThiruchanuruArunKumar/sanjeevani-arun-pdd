@@ -1,0 +1,180 @@
+name: Android App E2E Automation & Reporting
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * *'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  android-e2e:
+    name: Build APK, Run Appium E2E (520 Cases) & Publish Reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      # Stage 1: Checkout Repository
+      - name: Stage 1 - Checkout Repository
+        uses: actions/checkout@v4
+
+      # Stage 2: Setup Java
+      - name: Stage 2 - Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # Stage 3: Setup Android SDK & Node.js
+      - name: Stage 3 - Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+
+      # Stage 4: Install Android & Appium Dependencies
+      - name: Stage 4 - Install Android & Appium Dependencies
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          cd sanjeevani_mobile
+          flutter pub get
+          cd ../appium-tests
+          npm ci || npm install
+
+      # Stage 5: Build APK
+      - name: Stage 5 - Build Android Debug APK
+        run: |
+          cd sanjeevani_mobile
+          flutter build apk --debug
+          ls -lh build/app/outputs/flutter-apk/app-debug.apk
+
+      # Stage 6 & 7: Start Android Emulator & Verify Readiness
+      - name: Stage 6 & 7 - Start Android Emulator & Verify Readiness
+        run: |
+          echo "no" | avdmanager create avd -n test_avd -k "system-images;android-34;google_apis;x86_64" --force
+          nohup $ANDROID_HOME/emulator/emulator -avd test_avd -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -no-window > emulator.log 2>&1 &
+          adb wait-for-device
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == "1" ]]; do sleep 5; done'
+          adb shell input keyevent 82
+          adb devices -l
+
+      # Stage 8: Install APK
+      - name: Stage 8 - Install Debug APK on Emulator
+        run: |
+          adb install -r sanjeevani_mobile/build/app/outputs/flutter-apk/app-debug.apk
+
+      # Stage 9 & 10: Start Appium Server & Verify Health
+      - name: Stage 9 & 10 - Start Appium Server & Verify Health
+        run: |
+          cd appium-tests
+          nohup npx appium --port 4723 --relaxed-security > appium-server.log 2>&1 &
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:4723/status | grep -q "\"ready\":true"; do sleep 2; done'
+          curl -s http://127.0.0.1:4723/status
+
+      # Stage 11-17: Execute Appium E2E Tests, Capture Screenshots/Logs & Generate All Reports
+      - name: Stage 11-17 - Run Appium E2E Suite & Generate Reports
+        id: e2e
+        continue-on-error: true
+        env:
+          ANDROID_DEVICE_NAME: test_avd
+          ANDROID_VERSION: '14 (API 34)'
+          APPIUM_WORKERS: '1'
+          APPIUM_RETRIES: '1'
+        run: |
+          cd appium-tests
+          npm test
+
+      - name: Stage 12 & 13 - Capture Final Device Logs & Appium Server Logs
+        if: always()
+        run: |
+          mkdir -p "Test Results/Logs"
+          adb logcat -d -t 500 > "Test Results/Logs/adb-logcat.txt" || true
+          cp appium-tests/appium-server.log "Test Results/Logs/appium-server.log" || true
+          cp emulator.log "Test Results/Logs/emulator.log" || true
+
+      # Stage 18: Upload Artifacts (30 Days Retention)
+      - name: Stage 18 - Upload Test Reports, Screenshots & Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-appium-e2e-reports-${{ github.run_number }}
+          retention-days: 30
+          path: |
+            Test Results/
+            appium-tests/reports/
+
+      # Stage 19 & 20: Prepare & Deploy GitHub Pages Reports + Maintain Execution History
+      - name: Stage 19 & 20 - Archive History & Publish Reports to GitHub Pages
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          BUILD_ID=$(printf "build-%03d" "${{ github.run_number }}")
+          mkdir -p gh-pages-stage/reports/latest "gh-pages-stage/reports/history/${BUILD_ID}"
+
+          # Preserve previous gh-pages history if branch exists
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages
+            git worktree add gh-pages-existing origin/gh-pages
+            if [ -d "gh-pages-existing/reports/history" ]; then
+              cp -r gh-pages-existing/reports/history/* gh-pages-stage/reports/history/ || true
+            fi
+          fi
+
+          # Populate latest & archived build folder
+          cp -r "Test Results/HTML/"* gh-pages-stage/reports/latest/ || true
+          cp "Test Results/Summary/summary.md" gh-pages-stage/reports/latest/summary.md || true
+          mkdir -p gh-pages-stage/reports/latest/screenshots gh-pages-stage/reports/latest/logs
+          cp -r "Test Results/Screenshots/"* gh-pages-stage/reports/latest/screenshots/ 2>/dev/null || true
+          cp -r "Test Results/Logs/"* gh-pages-stage/reports/latest/logs/ 2>/dev/null || true
+
+          cp -r gh-pages-stage/reports/latest/* "gh-pages-stage/reports/history/${BUILD_ID}/" || true
+          echo "<!doctype html><meta http-equiv='refresh' content='0;url=./reports/latest/execution-report.html'>" > gh-pages-stage/index.html
+
+      - name: Deploy Stage to gh-pages Branch
+        if: always() && github.event_name != 'pull_request'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./gh-pages-stage
+          publish_branch: gh-pages
+          keep_files: false
+
+      # Stage 21: Publish GitHub Actions Step Summary
+      - name: Stage 21 - Publish GitHub Actions Summary
+        if: always()
+        run: |
+          if [ -f "Test Results/Summary/summary.md" ]; then
+            cat "Test Results/Summary/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "# Android Appium E2E Execution Summary" >> "$GITHUB_STEP_SUMMARY"
+            echo "Summary markdown not generated due to early infrastructure failure." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Live Report URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/reports/latest/execution-report.html" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce Quality Gate (>=95% Pass Rate & <=5% Critical Failures)
+        if: always()
+        run: |
+          if [ "${{ steps.e2e.outcome }}" != "success" ]; then
+            echo "Android E2E pipeline failed quality gate or infrastructure check."
+            exit 1
+          fi

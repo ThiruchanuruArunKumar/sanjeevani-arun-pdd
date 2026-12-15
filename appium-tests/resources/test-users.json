@@ -1,0 +1,18 @@
+{
+  "appPackage": "com.sanjeevani.ai.sanjeevani_mobile",
+  "backendApiUrl": "https://sanjeevani-backend-keei.onrender.com/api",
+  "accounts": {
+    "patient": { "email": "p1@sanjeevani.com", "password": "password123", "role": "PATIENT" },
+    "patient2": { "email": "p2@sanjeevani.com", "password": "password123", "role": "PATIENT" },
+    "doctor": { "email": "d1@sanjeevani.com", "password": "password123", "role": "DOCTOR" },
+    "doctor2": { "email": "d2@sanjeevani.com", "password": "password123", "role": "DOCTOR" },
+    "admin": { "email": "admin@sanjeevani.com", "password": "password123", "role": "ADMIN" },
+    "pendingDoctor": { "email": "varma@gmail.com", "password": "password123", "status": "PENDING" },
+    "rejectedDoctor": { "email": "dr.pooj@sanjeevani.com", "password": "password123", "status": "REJECTED" }
+  },
+  "departments": [
+    "General Medicine", "Cardiology", "Neurology", "Orthopedics", "Dermatology",
+    "Pediatrics", "Gynecology", "ENT", "Ophthalmology", "Psychiatry",
+    "Pulmonology", "Gastroenterology", "Urology", "Dentistry"
+  ]
+}

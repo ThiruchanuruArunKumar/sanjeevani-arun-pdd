@@ -1,0 +1,65 @@
+name: Deploy Test Reports to GitHub Pages
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [ "Android App E2E Automation & Reporting" ]
+    types: [ completed ]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-reports:
+    name: Publish Latest & Historical Reports to GitHub Pages
+    runs-on: ubuntu-latest
+    if: github.event.workflow_run.conclusion != 'cancelled'
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Latest E2E Artifacts
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: android-appium-e2e-reports-${{ github.event.workflow_run.run_number }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: downloaded-reports
+
+      - name: Stage Reports & Preserve History
+        run: |
+          BUILD_NUM="${{ github.event.workflow_run.run_number || github.run_number }}"
+          BUILD_ID=$(printf "build-%03d" "${BUILD_NUM}")
+          SRC_DIR="downloaded-reports/Test Results"
+          [ -d "$SRC_DIR" ] || SRC_DIR="Test Results"
+
+          mkdir -p pages-dist/reports/latest "pages-dist/reports/history/${BUILD_ID}"
+
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages
+            git worktree add gh-pages-prev origin/gh-pages
+            if [ -d "gh-pages-prev/reports/history" ]; then
+              cp -r gh-pages-prev/reports/history/* pages-dist/reports/history/ || true
+            fi
+          fi
+
+          if [ -d "$SRC_DIR/HTML" ]; then cp -r "$SRC_DIR/HTML/"* pages-dist/reports/latest/; fi
+          if [ -f "$SRC_DIR/Summary/summary.md" ]; then cp "$SRC_DIR/Summary/summary.md" pages-dist/reports/latest/summary.md; fi
+          mkdir -p pages-dist/reports/latest/screenshots pages-dist/reports/latest/logs
+          cp -r "$SRC_DIR/Screenshots/"* pages-dist/reports/latest/screenshots/ 2>/dev/null || true
+          cp -r "$SRC_DIR/Logs/"* pages-dist/reports/latest/logs/ 2>/dev/null || true
+          cp -r pages-dist/reports/latest/* "pages-dist/reports/history/${BUILD_ID}/" || true
+          echo "<!doctype html><meta http-equiv='refresh' content='0;url=./reports/latest/execution-report.html'>" > pages-dist/index.html
+
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./pages-dist
+          publish_branch: gh-pages
+          keep_files: false
