@@ -22,6 +22,11 @@ const protect = async (req, res, next) => {
 
       const user = userRes.rows[0];
 
+      // Ensure JWT role claim (when present) matches current DB role
+      if (decoded.role && decoded.role !== user.role) {
+        return res.status(401).json({ message: 'Not authorized, role mismatch detected' });
+      }
+
       if (user.status !== 'APPROVED') {
         return res.status(403).json({ message: `Access denied. Your account status is ${user.status}. Only APPROVED accounts can perform transactions.` });
       }

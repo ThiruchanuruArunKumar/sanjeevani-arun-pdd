@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth as useAuthHook } from '../context/AuthContext';
+import { getDashboardPathForRole } from '../utils/sessionAuth';
 import { LogIn, Activity, Stethoscope, Users, Eye, EyeOff, AlertCircle } from 'lucide-react';
 
 const Login = () => {
@@ -25,18 +26,16 @@ const Login = () => {
     }
   }, [searchParams]);
 
+  const redirectUser = useCallback((role) => {
+    navigate(getDashboardPathForRole(role), { replace: true });
+  }, [navigate]);
+
   useEffect(() => {
-    // If already logged in, redirect to correct dashboard
+    // If already logged in on this tab, redirect to this user's dashboard
     if (user && user.status === 'APPROVED') {
       redirectUser(user.role);
     }
-  }, [user]);
-
-  const redirectUser = (role) => {
-    if (role === 'ADMIN') navigate('/admin');
-    if (role === 'DOCTOR') navigate('/doctor');
-    if (role === 'PATIENT') navigate('/patient');
-  };
+  }, [user, redirectUser]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -45,14 +44,8 @@ const Login = () => {
     setLoadingLocal(true);
 
     try {
-      const loggedUser = await login(email, password);
-      
-      // Ensure the logged in user role matches the selected portal
       const expectedRole = portal === 'admin' ? 'ADMIN' : portal === 'doctor' ? 'DOCTOR' : 'PATIENT';
-      
-      if (loggedUser.role !== expectedRole) {
-        throw new Error(`Invalid credentials for the ${portal.toUpperCase()} portal.`);
-      }
+      const loggedUser = await login(email, password, expectedRole);
 
       if (loggedUser.status === 'APPROVED') {
         redirectUser(loggedUser.role);

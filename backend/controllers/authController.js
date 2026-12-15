@@ -4,8 +4,9 @@ const jwt = require('jsonwebtoken');
 const { createAuditLog, createNotification } = require('../utils/helpers');
 
 // Generate JWT token
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'sanjeevani_ai_secret_key_change_in_production', {
+const generateToken = (user) => {
+  const payload = typeof user === 'object' ? { id: user.id, role: user.role } : { id: user };
+  return jwt.sign(payload, process.env.JWT_SECRET || 'sanjeevani_ai_secret_key_change_in_production', {
     expiresIn: '30d'
   });
 };
@@ -172,7 +173,7 @@ const registerDoctor = async (req, res) => {
 
 // Login User
 const loginUser = async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password, expectedRole } = req.body;
 
   try {
     // 1. Fetch user from DB
@@ -187,6 +188,13 @@ const loginUser = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    // 2b. Validate optional portal/role constraint when supplied by web portal tabs
+    if (expectedRole && ['ADMIN', 'DOCTOR', 'PATIENT'].includes(expectedRole) && user.role !== expectedRole) {
+      return res.status(403).json({
+        message: `Invalid credentials for the ${expectedRole} portal.`
+      });
     }
 
     // 3. Validate status
@@ -229,7 +237,7 @@ const loginUser = async (req, res) => {
     }
 
     // 5. Generate token and return
-    const token = generateToken(user.id);
+    const token = generateToken(user);
 
     // Audit login
     await createAuditLog(

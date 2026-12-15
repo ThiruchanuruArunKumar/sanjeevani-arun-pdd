@@ -12,6 +12,7 @@ import AdminDashboard from './pages/AdminDashboard';
 
 // Components
 import Header from './components/Header';
+import { getDashboardPathForRole } from './utils/sessionAuth';
 
 // Protected Route Guard Wrapper
 const ProtectedRoute = ({ children, allowedRoles }) => {
@@ -25,16 +26,17 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
     );
   }
 
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-
-  if (user.status !== 'APPROVED') {
-    return <Navigate to="/login" replace />;
+  if (!user || user.status !== 'APPROVED') {
+    const targetPortal = allowedRoles?.includes('ADMIN')
+      ? '?portal=admin'
+      : allowedRoles?.includes('DOCTOR')
+        ? '?portal=doctor'
+        : '';
+    return <Navigate to={`/login${targetPortal}`} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={getDashboardPathForRole(user.role)} replace />;
   }
 
   return children;

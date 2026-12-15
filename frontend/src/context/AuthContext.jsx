@@ -1,5 +1,11 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useState, useEffect, useContext, useCallback } from 'react';
 import api from '../services/api';
+import {
+  clearSessionToken,
+  getSessionToken,
+  purgeLegacySharedToken,
+  setSessionToken
+} from '../utils/sessionAuth';
 
 const AuthContext = createContext(null);
 
@@ -7,49 +13,65 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const checkAuth = async () => {
-    const token = localStorage.getItem('sanjeevani_token');
+  const checkAuth = useCallback(async () => {
+    purgeLegacySharedToken();
+    const token = getSessionToken();
     if (!token) {
       setUser(null);
       setLoading(false);
-      return;
+      return null;
     }
 
     try {
+      // Always validate identity, role, and status from backend database
       const res = await api.get('/auth/me');
-      setUser(res.data);
+      const verifiedUser = res.data;
+      if (!verifiedUser || verifiedUser.status !== 'APPROVED') {
+        clearSessionToken();
+        setUser(null);
+        return null;
+      }
+      setUser(verifiedUser);
+      return verifiedUser;
     } catch (error) {
       console.error('Failed to resolve auth session:', error);
-      localStorage.removeItem('sanjeevani_token');
+      clearSessionToken();
       setUser(null);
+      return null;
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     checkAuth();
-  }, []);
 
-  const login = async (email, password) => {
-    setLoading(true);
-    try {
-      const res = await api.post('/auth/login', { email, password });
-      const { token, user: userData } = res.data;
-      localStorage.setItem('sanjeevani_token', token);
-      setUser(userData);
-      return userData;
-    } catch (error) {
-      localStorage.removeItem('sanjeevani_token');
+    const handleUnauthorized = () => {
+      clearSessionToken();
       setUser(null);
-      throw error;
-    } finally {
-      setLoading(false);
+    };
+
+    window.addEventListener('sanjeevani:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('sanjeevani:unauthorized', handleUnauthorized);
+  }, [checkAuth]);
+
+  const login = async (email, password, expectedRole = null) => {
+    const payload = expectedRole ? { email, password, expectedRole } : { email, password };
+    const res = await api.post('/auth/login', payload);
+    const { token, user: userData } = res.data;
+
+    // Enforce portal/role isolation before committing session to this tab
+    if (expectedRole && userData?.role !== expectedRole) {
+      throw new Error(`Invalid credentials for the ${expectedRole} portal.`);
     }
+
+    setSessionToken(token);
+    setUser(userData);
+    return userData;
   };
 
-  const logout = async () => {
-    localStorage.removeItem('sanjeevani_token');
+  const logout = () => {
+    clearSessionToken();
     setUser(null);
   };
 
