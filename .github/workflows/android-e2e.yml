@@ -32,9 +32,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      # Stage 3: Configure Android SDK, Node.js & Flutter
-      - name: Stage 3 - Configure Android SDK PATH
+      # Stage 3: Free Runner Disk Space, Configure KVM & Android SDK PATH
+      - name: Stage 3 - Free Disk Space, Configure KVM & Android SDK
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/.ghcup || true
+          if [ -e /dev/kvm ]; then
+            sudo groupadd -f kvm
+            sudo usermod -aG kvm "$USER" || true
+            sudo chmod 666 /dev/kvm || true
+          fi
+          df -h
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
@@ -71,6 +78,9 @@ jobs:
           cd sanjeevani_mobile
           flutter build apk --debug
           ls -lh build/app/outputs/flutter-apk/app-debug.apk
+          # Free NDK & intermediate C++ space before booting emulator
+          rm -rf "${ANDROID_HOME}/ndk" || true
+          df -h
 
       # Stage 6-17: Boot Android Emulator, Install APK, Start Appium, Run E2E Tests & Generate Reports
       - name: Stage 6-17 - Boot Emulator, Run Appium E2E & Generate Reports
@@ -79,9 +89,11 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
+          disk-size: 2048M
+          emulator-boot-timeout: 180
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
