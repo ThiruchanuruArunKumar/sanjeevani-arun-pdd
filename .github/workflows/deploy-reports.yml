@@ -36,12 +36,6 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Setup GitHub Pages
-        id: pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
       - name: Build Frontend Web App for GitHub Pages
         run: |
           REPO_NAME="${{ github.event.repository.name }}"
@@ -93,7 +87,7 @@ jobs:
           cp -r pages-dist/reports/latest/* "pages-dist/reports/history/${BUILD_ID}/" 2>/dev/null || true
           touch pages-dist/.nojekyll
 
-      - name: Archive History on gh-pages Branch
+      - name: Publish Web App & Historical Reports to gh-pages Branch
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -101,11 +95,14 @@ jobs:
           publish_branch: gh-pages
           keep_files: false
 
-      - name: Upload GitHub Pages Artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: ./pages-dist
-
-      - name: Deploy to GitHub Pages
+      - name: Record GitHub Pages URL
         id: deployment
-        uses: actions/deploy-pages@v4
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          PAGE_URL="https://${OWNER_LOWER}.github.io/${{ github.event.repository.name }}/"
+          echo "page_url=${PAGE_URL}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## GitHub Pages Deployment"
+            echo "- **Live Web App:** ${PAGE_URL}"
+            echo "- **Latest Mobile E2E Report:** ${PAGE_URL}reports/latest/execution-report.html"
+          } >> "$GITHUB_STEP_SUMMARY"

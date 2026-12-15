@@ -63,14 +63,18 @@ jobs:
       - name: Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      # Stage 4: Install Dependencies
-      - name: Stage 4 - Install Flutter & Appium Dependencies
+      # Stage 4: Install Dependencies & Pinned UiAutomator2 Driver
+      - name: Stage 4 - Install Flutter, Appium & UiAutomator2 Dependencies
         run: |
           sed -i '/^org\.gradle\.java\.home=/d;/^org\.gradle\.user\.home=/d' sanjeevani_mobile/android/gradle.properties
           cd sanjeevani_mobile
           flutter pub get
           cd ../appium-tests
           npm ci || npm install
+          mkdir -p "$HOME/.appium"
+          echo "APPIUM_HOME=$HOME/.appium" >> "$GITHUB_ENV"
+          APPIUM_HOME="$HOME/.appium" npx appium driver list --installed 2>&1 | grep -q "uiautomator2" || APPIUM_HOME="$HOME/.appium" npx appium driver install uiautomator2@3.9.5
+          curl -sf --max-time 60 https://sanjeevani-backend-keei.onrender.com/api/health || true
 
       # Stage 5: Build APK
       - name: Stage 5 - Build Android Debug APK
@@ -104,25 +108,32 @@ jobs:
             echo "=== Stage 8: Install Debug APK ==="
             adb install -r sanjeevani_mobile/build/app/outputs/flutter-apk/app-debug.apk
 
-            echo "=== Stage 9 & 10: Register UiAutomator2 Driver, Start Appium Server & Verify Health ==="
+            echo "=== Stage 9 & 10: Start Appium Server & Verify Health ==="
             cd appium-tests
             mkdir -p "$HOME/.appium"
             export APPIUM_HOME="$HOME/.appium"
-            npx appium driver list --installed 2>&1 | grep -q "uiautomator2" || npx appium driver install uiautomator2
+            set +e
+            npx appium driver list --installed 2>&1 | grep -q "uiautomator2" || npx appium driver install uiautomator2@3.9.5
             nohup npx appium --port 4723 --relaxed-security > appium-server.log 2>&1 &
             timeout 60 bash -c 'until curl -sf http://127.0.0.1:4723/status | grep -q "\"ready\":true"; do sleep 2; done'
-            curl -s http://127.0.0.1:4723/status
+            APPIUM_READY=$?
+            curl -s http://127.0.0.1:4723/status || true
 
-            echo "=== Stage 11-17: Run Appium E2E Suite & Generate Reports ==="
-            export ANDROID_DEVICE_NAME="emulator-5554"
-            export ANDROID_VERSION="11 (API 30)"
-            export ANDROID_APK_ALREADY_INSTALLED="true"
-            export APPIUM_WORKERS="1"
-            export APPIUM_RETRIES="1"
-            export APPIUM_MAX_TESTS="310"
-            set +e
-            npm test
-            E2E_EXIT=$?
+            E2E_EXIT=1
+            if [ "$APPIUM_READY" -eq 0 ]; then
+              echo "=== Stage 11-17: Run Appium E2E Suite & Generate Reports ==="
+              export ANDROID_DEVICE_NAME="emulator-5554"
+              export ANDROID_VERSION="11 (API 30)"
+              export ANDROID_APK_ALREADY_INSTALLED="true"
+              export APPIUM_WORKERS="1"
+              export APPIUM_RETRIES="1"
+              export APPIUM_MAX_TESTS="310"
+              npm test
+              E2E_EXIT=$?
+            else
+              echo "Appium server failed to become ready. Server log:"
+              cat appium-server.log || true
+            fi
             set -e
 
             echo "=== Stage 12 & 13: Capture Logs ==="
@@ -153,42 +164,8 @@ jobs:
             Test Results/
             appium-tests/reports/
 
-      # Stage 19 & 20: Archive History & Publish Reports to GitHub Pages
-      - name: Stage 19 & 20 - Archive History & Publish Reports to GitHub Pages
-        if: always() && github.event_name != 'pull_request'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          BUILD_ID=$(printf "build-%03d" "${{ github.run_number }}")
-          mkdir -p gh-pages-stage/reports/latest "gh-pages-stage/reports/history/${BUILD_ID}"
-
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch origin gh-pages
-            git worktree add gh-pages-existing origin/gh-pages
-            if [ -d "gh-pages-existing/reports/history" ]; then
-              cp -r gh-pages-existing/reports/history/* gh-pages-stage/reports/history/ || true
-            fi
-          fi
-
-          cp -r "Test Results/HTML/"* gh-pages-stage/reports/latest/ 2>/dev/null || true
-          cp "Test Results/Summary/summary.md" gh-pages-stage/reports/latest/summary.md 2>/dev/null || true
-          mkdir -p gh-pages-stage/reports/latest/screenshots gh-pages-stage/reports/latest/logs
-          cp -r "Test Results/Screenshots/"* gh-pages-stage/reports/latest/screenshots/ 2>/dev/null || true
-          cp -r "Test Results/Logs/"* gh-pages-stage/reports/latest/logs/ 2>/dev/null || true
-
-          cp -r gh-pages-stage/reports/latest/* "gh-pages-stage/reports/history/${BUILD_ID}/" 2>/dev/null || true
-          echo "<!doctype html><meta http-equiv='refresh' content='0;url=./reports/latest/execution-report.html'>" > gh-pages-stage/index.html
-
-      - name: Deploy Stage to gh-pages Branch
-        if: always() && github.event_name != 'pull_request'
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./gh-pages-stage
-          publish_branch: gh-pages
-          keep_files: false
-
+      # Stage 19 & 20: GitHub Pages publishing + history archiving is handled automatically
+      # by deploy-reports.yml (workflow_run) so the React web app and test reports never overwrite each other.
       # Stage 21: Publish GitHub Actions Step Summary
       - name: Stage 21 - Publish GitHub Actions Summary
         if: always()
