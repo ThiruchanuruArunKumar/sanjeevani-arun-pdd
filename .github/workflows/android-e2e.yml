@@ -104,8 +104,10 @@ jobs:
             echo "=== Stage 8: Install Debug APK ==="
             adb install -r sanjeevani_mobile/build/app/outputs/flutter-apk/app-debug.apk
 
-            echo "=== Stage 9 & 10: Start Appium Server & Verify Health ==="
+            echo "=== Stage 9 & 10: Register UiAutomator2 Driver, Start Appium Server & Verify Health ==="
             cd appium-tests
+            export APPIUM_HOME="$(pwd)"
+            npx appium driver list --installed 2>&1 | grep -q "uiautomator2" || npx appium driver install uiautomator2
             nohup npx appium --port 4723 --relaxed-security > appium-server.log 2>&1 &
             timeout 60 bash -c 'until curl -sf http://127.0.0.1:4723/status | grep -q "\"ready\":true"; do sleep 2; done'
             curl -s http://127.0.0.1:4723/status
@@ -113,6 +115,7 @@ jobs:
             echo "=== Stage 11-17: Run Appium E2E Suite & Generate Reports ==="
             export ANDROID_DEVICE_NAME="emulator-5554"
             export ANDROID_VERSION="11 (API 30)"
+            export ANDROID_APK_ALREADY_INSTALLED="true"
             export APPIUM_WORKERS="1"
             export APPIUM_RETRIES="1"
             export APPIUM_MAX_TESTS="310"

@@ -4,6 +4,7 @@ const APPIUM_DIR = path.resolve(__dirname, '..');
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 const IS_CI = process.env.CI === 'true';
+const APK_PREINSTALLED = process.env.ANDROID_APK_ALREADY_INSTALLED === 'true';
 
 module.exports = {
   appium: {
@@ -17,11 +18,11 @@ module.exports = {
     'appium:automationName': 'UiAutomator2',
     'appium:deviceName': process.env.ANDROID_DEVICE_NAME || 'Android Device',
     'appium:udid': process.env.ANDROID_UDID || undefined,
-    ...(IS_CI ? { 'appium:app': process.env.ANDROID_APK_PATH || path.join(ROOT_DIR, 'sanjeevani_mobile', 'build', 'app', 'outputs', 'flutter-apk', 'app-debug.apk') } : {}),
+    ...((IS_CI && !APK_PREINSTALLED) ? { 'appium:app': process.env.ANDROID_APK_PATH || path.join(ROOT_DIR, 'sanjeevani_mobile', 'build', 'app', 'outputs', 'flutter-apk', 'app-debug.apk') } : {}),
     'appium:appPackage': 'com.sanjeevani.ai.sanjeevani_mobile',
     'appium:appActivity': '.MainActivity',
     'appium:autoGrantPermissions': true,
-    'appium:noReset': !IS_CI,
+    'appium:noReset': !IS_CI || APK_PREINSTALLED,
     'appium:skipServerInstallation': !IS_CI,
     'appium:fullReset': false,
     'appium:newCommandTimeout': 180,

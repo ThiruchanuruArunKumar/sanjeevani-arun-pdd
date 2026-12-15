@@ -318,10 +318,17 @@ async function runAppiumSuite({ validateOnly = false } = {}) {
     console.log(`Executing ${testCases.length} Appium E2E test cases on device ${meta.device} (Android ${meta.androidVersion})...`);
 
     let cursor = 0;
+    let infraError = null;
     async function workerLoop(workerIdx) {
-      const udid = devices[workerIdx];
-      const driver = await createAndroidDriver(workerIdx);
-      const state = { udid, role: null, screen: null, windowSize: null };
+      let driver;
+      try {
+        driver = await createAndroidDriver(workerIdx);
+      } catch (err) {
+        infraError = err;
+        logger.error(`Worker ${workerIdx} failed to start Appium session: ${err.message}`);
+        return;
+      }
+      const state = { udid: devices[workerIdx], role: null, screen: null, windowSize: null };
       try {
         while (cursor < testCases.length) {
           const idx = cursor++;
@@ -347,6 +354,11 @@ async function runAppiumSuite({ validateOnly = false } = {}) {
     }
 
     await Promise.all(Array.from({ length: workerCount }, (_, idx) => workerLoop(idx)));
+    if (infraError && listener.results.length === 0) {
+      for (const tc of testCases) {
+        listener.onTestBlocked(tc, `BLOCKED: Appium session error: ${infraError.message}`);
+      }
+    }
   }
 
   const totalDurationMs = performance.now() - startMs;
