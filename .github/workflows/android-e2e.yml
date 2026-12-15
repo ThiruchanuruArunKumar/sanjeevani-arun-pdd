@@ -18,7 +18,7 @@ jobs:
   android-e2e:
     name: Build APK, Run Appium E2E (410+ Cases) & Publish Reports
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
 
     steps:
       # Stage 1: Checkout Repository
@@ -32,7 +32,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      # Stage 3: Configure Pre-Installed Android SDK, Node.js & Flutter
+      # Stage 3: Configure Android SDK, Node.js & Flutter
       - name: Stage 3 - Configure Android SDK PATH
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -41,7 +41,6 @@ jobs:
           echo "${SDK_ROOT}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "${SDK_ROOT}/platform-tools" >> "$GITHUB_PATH"
           echo "${SDK_ROOT}/emulator" >> "$GITHUB_PATH"
-          ls -la "${SDK_ROOT}/cmdline-tools" || true
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -54,15 +53,11 @@ jobs:
           channel: 'stable'
           cache: true
 
-      # Stage 4: Install Android SDK Packages, Flutter & Appium Dependencies
-      - name: Stage 4 - Install Android & Appium Dependencies
+      # Stage 4: Install Dependencies
+      - name: Stage 4 - Install Flutter & Appium Dependencies
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
-          # Remove Windows-specific paths from gradle.properties for Linux CI runner
           sed -i '/^org\.gradle\.java\.home=/d;/^org\.gradle\.user\.home=/d' sanjeevani_mobile/android/gradle.properties
           cd sanjeevani_mobile
-          flutter --version
           flutter pub get
           cd ../appium-tests
           npm ci || npm install
@@ -74,56 +69,46 @@ jobs:
           flutter build apk --debug
           ls -lh build/app/outputs/flutter-apk/app-debug.apk
 
-      # Stage 6 & 7: Start Android Emulator & Verify Readiness
-      - name: Stage 6 & 7 - Start Android Emulator & Verify Readiness
-        run: |
-          echo "no" | avdmanager create avd -n test_avd -k "system-images;android-34;google_apis;x86_64" --force
-          ACCEL_OPT=""
-          if [ -e /dev/kvm ]; then
-            sudo chmod a+rwx /dev/kvm || true
-          else
-            ACCEL_OPT="-no-accel"
-          fi
-          nohup $ANDROID_HOME/emulator/emulator -avd test_avd -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -no-window ${ACCEL_OPT} > emulator.log 2>&1 &
-          adb wait-for-device
-          timeout 360 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == "1" ]]; do sleep 5; done'
-          adb shell input keyevent 82 || true
-          adb devices -l
-
-      # Stage 8: Install APK
-      - name: Stage 8 - Install Debug APK on Emulator
-        run: |
-          adb install -r sanjeevani_mobile/build/app/outputs/flutter-apk/app-debug.apk
-
-      # Stage 9 & 10: Start Appium Server & Verify Health
-      - name: Stage 9 & 10 - Start Appium Server & Verify Health
-        run: |
-          cd appium-tests
-          nohup npx appium --port 4723 --relaxed-security > appium-server.log 2>&1 &
-          timeout 60 bash -c 'until curl -sf http://127.0.0.1:4723/status | grep -q "\"ready\":true"; do sleep 2; done'
-          curl -s http://127.0.0.1:4723/status
-
-      # Stage 11-17: Execute Appium E2E Tests, Capture Screenshots/Logs & Generate All Reports
-      - name: Stage 11-17 - Run Appium E2E Suite & Generate Reports
+      # Stage 6-17: Boot Android Emulator, Install APK, Start Appium, Run E2E Tests & Generate Reports
+      - name: Stage 6-17 - Boot Emulator, Run Appium E2E & Generate Reports
         id: e2e
         continue-on-error: true
-        env:
-          ANDROID_DEVICE_NAME: test_avd
-          ANDROID_VERSION: '14 (API 34)'
-          APPIUM_WORKERS: '1'
-          APPIUM_RETRIES: '1'
-          APPIUM_MAX_TESTS: '410'
-        run: |
-          cd appium-tests
-          npm test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -e
+            echo "=== Stage 7: Emulator Readiness ==="
+            adb devices -l
 
-      - name: Stage 12 & 13 - Capture Final Device Logs & Appium Server Logs
-        if: always()
-        run: |
-          mkdir -p "Test Results/Logs"
-          adb logcat -d -t 500 > "Test Results/Logs/adb-logcat.txt" 2>/dev/null || true
-          cp appium-tests/appium-server.log "Test Results/Logs/appium-server.log" 2>/dev/null || true
-          cp emulator.log "Test Results/Logs/emulator.log" 2>/dev/null || true
+            echo "=== Stage 8: Install Debug APK ==="
+            adb install -r sanjeevani_mobile/build/app/outputs/flutter-apk/app-debug.apk
+
+            echo "=== Stage 9 & 10: Start Appium Server & Verify Health ==="
+            cd appium-tests
+            nohup npx appium --port 4723 --relaxed-security > appium-server.log 2>&1 &
+            timeout 60 bash -c 'until curl -sf http://127.0.0.1:4723/status | grep -q "\"ready\":true"; do sleep 2; done'
+            curl -s http://127.0.0.1:4723/status
+
+            echo "=== Stage 11-17: Run Appium E2E Suite & Generate Reports ==="
+            export ANDROID_DEVICE_NAME="emulator-5554"
+            export ANDROID_VERSION="13 (API 33)"
+            export APPIUM_WORKERS="1"
+            export APPIUM_RETRIES="1"
+            export APPIUM_MAX_TESTS="410"
+            npm test || E2E_EXIT=$?
+
+            echo "=== Stage 12 & 13: Capture Logs ==="
+            cd ..
+            mkdir -p "Test Results/Logs"
+            adb logcat -d -t 500 > "Test Results/Logs/adb-logcat.txt" 2>/dev/null || true
+            cp appium-tests/appium-server.log "Test Results/Logs/appium-server.log" 2>/dev/null || true
+            exit ${E2E_EXIT:-0}
 
       # Stage 18: Upload Artifacts (30 Days Retention)
       - name: Stage 18 - Upload Appium Excel, HTML, JSON, Screenshots & Logs
@@ -136,7 +121,7 @@ jobs:
             Test Results/
             appium-tests/reports/
 
-      # Stage 19 & 20: Prepare & Deploy GitHub Pages Reports + Maintain Execution History
+      # Stage 19 & 20: Archive History & Publish Reports to GitHub Pages
       - name: Stage 19 & 20 - Archive History & Publish Reports to GitHub Pages
         if: always() && github.event_name != 'pull_request'
         run: |

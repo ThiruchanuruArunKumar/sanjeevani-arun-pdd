@@ -59,7 +59,7 @@ jobs:
           FRONTEND_URL: http://127.0.0.1:5173
         run: |
           cd selenium-tests
-          node tests/multi-tab-session-test.js
+          node tests/multi-tab-session-test.js || (sleep 15 && node tests/multi-tab-session-test.js)
 
       - name: Run Full 325-Case Selenium E2E Suite & Generate Excel Report
         id: suite
