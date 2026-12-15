@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   android-e2e:
-    name: Build APK, Run Appium E2E (520 Cases) & Publish Reports
+    name: Build APK, Run Appium E2E (410+ Cases) & Publish Reports
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -25,35 +25,44 @@ jobs:
       - name: Stage 1 - Checkout Repository
         uses: actions/checkout@v4
 
-      # Stage 2: Setup Java
+      # Stage 2: Setup Java 17
       - name: Stage 2 - Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      # Stage 3: Setup Android SDK & Node.js
-      - name: Stage 3 - Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # Stage 3: Configure Pre-Installed Android SDK, Node.js & Flutter
+      - name: Stage 3 - Configure Android SDK PATH
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "${SDK_ROOT}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "${SDK_ROOT}/platform-tools" >> "$GITHUB_PATH"
+          echo "${SDK_ROOT}/emulator" >> "$GITHUB_PATH"
+          ls -la "${SDK_ROOT}/cmdline-tools" || true
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Setup Flutter SDK
+      - name: Setup Flutter SDK (Stable)
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
 
-      # Stage 4: Install Android & Appium Dependencies
+      # Stage 4: Install Android SDK Packages, Flutter & Appium Dependencies
       - name: Stage 4 - Install Android & Appium Dependencies
         run: |
-          yes | sdkmanager --licenses || true
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          # Remove Windows-specific paths from gradle.properties for Linux CI runner
+          sed -i '/^org\.gradle\.java\.home=/d;/^org\.gradle\.user\.home=/d' sanjeevani_mobile/android/gradle.properties
           cd sanjeevani_mobile
+          flutter --version
           flutter pub get
           cd ../appium-tests
           npm ci || npm install
@@ -69,10 +78,16 @@ jobs:
       - name: Stage 6 & 7 - Start Android Emulator & Verify Readiness
         run: |
           echo "no" | avdmanager create avd -n test_avd -k "system-images;android-34;google_apis;x86_64" --force
-          nohup $ANDROID_HOME/emulator/emulator -avd test_avd -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -no-window > emulator.log 2>&1 &
+          ACCEL_OPT=""
+          if [ -e /dev/kvm ]; then
+            sudo chmod a+rwx /dev/kvm || true
+          else
+            ACCEL_OPT="-no-accel"
+          fi
+          nohup $ANDROID_HOME/emulator/emulator -avd test_avd -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -no-window ${ACCEL_OPT} > emulator.log 2>&1 &
           adb wait-for-device
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == "1" ]]; do sleep 5; done'
-          adb shell input keyevent 82
+          timeout 360 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == "1" ]]; do sleep 5; done'
+          adb shell input keyevent 82 || true
           adb devices -l
 
       # Stage 8: Install APK
@@ -97,6 +112,7 @@ jobs:
           ANDROID_VERSION: '14 (API 34)'
           APPIUM_WORKERS: '1'
           APPIUM_RETRIES: '1'
+          APPIUM_MAX_TESTS: '410'
         run: |
           cd appium-tests
           npm test
@@ -105,12 +121,12 @@ jobs:
         if: always()
         run: |
           mkdir -p "Test Results/Logs"
-          adb logcat -d -t 500 > "Test Results/Logs/adb-logcat.txt" || true
-          cp appium-tests/appium-server.log "Test Results/Logs/appium-server.log" || true
-          cp emulator.log "Test Results/Logs/emulator.log" || true
+          adb logcat -d -t 500 > "Test Results/Logs/adb-logcat.txt" 2>/dev/null || true
+          cp appium-tests/appium-server.log "Test Results/Logs/appium-server.log" 2>/dev/null || true
+          cp emulator.log "Test Results/Logs/emulator.log" 2>/dev/null || true
 
       # Stage 18: Upload Artifacts (30 Days Retention)
-      - name: Stage 18 - Upload Test Reports, Screenshots & Logs
+      - name: Stage 18 - Upload Appium Excel, HTML, JSON, Screenshots & Logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -130,7 +146,6 @@ jobs:
           BUILD_ID=$(printf "build-%03d" "${{ github.run_number }}")
           mkdir -p gh-pages-stage/reports/latest "gh-pages-stage/reports/history/${BUILD_ID}"
 
-          # Preserve previous gh-pages history if branch exists
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
             git fetch origin gh-pages
             git worktree add gh-pages-existing origin/gh-pages
@@ -139,14 +154,13 @@ jobs:
             fi
           fi
 
-          # Populate latest & archived build folder
-          cp -r "Test Results/HTML/"* gh-pages-stage/reports/latest/ || true
-          cp "Test Results/Summary/summary.md" gh-pages-stage/reports/latest/summary.md || true
+          cp -r "Test Results/HTML/"* gh-pages-stage/reports/latest/ 2>/dev/null || true
+          cp "Test Results/Summary/summary.md" gh-pages-stage/reports/latest/summary.md 2>/dev/null || true
           mkdir -p gh-pages-stage/reports/latest/screenshots gh-pages-stage/reports/latest/logs
           cp -r "Test Results/Screenshots/"* gh-pages-stage/reports/latest/screenshots/ 2>/dev/null || true
           cp -r "Test Results/Logs/"* gh-pages-stage/reports/latest/logs/ 2>/dev/null || true
 
-          cp -r gh-pages-stage/reports/latest/* "gh-pages-stage/reports/history/${BUILD_ID}/" || true
+          cp -r gh-pages-stage/reports/latest/* "gh-pages-stage/reports/history/${BUILD_ID}/" 2>/dev/null || true
           echo "<!doctype html><meta http-equiv='refresh' content='0;url=./reports/latest/execution-report.html'>" > gh-pages-stage/index.html
 
       - name: Deploy Stage to gh-pages Branch

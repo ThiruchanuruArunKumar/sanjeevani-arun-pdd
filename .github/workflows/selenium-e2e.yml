@@ -1,0 +1,120 @@
+name: Selenium Web E2E Testing (325+ Cases)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  selenium-e2e:
+    name: Chrome Selenium E2E, Multi-Tab Isolation & Excel Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify Google Chrome
+        run: google-chrome --version
+
+      - name: Install Frontend & Selenium Dependencies
+        run: |
+          cd frontend && (npm ci || npm install)
+          cd ../selenium-tests && (npm ci || npm install)
+
+      - name: Start Backend & Built Frontend Server
+        id: servers
+        run: |
+          if [ -n "${{ secrets.DATABASE_URL }}" ]; then
+            cd backend
+            npm ci || npm install
+            DATABASE_URL="${{ secrets.DATABASE_URL }}" PORT=5000 nohup node server.js > backend.log 2>&1 &
+            timeout 60 bash -c 'until curl -sf http://127.0.0.1:5000/api/health >/dev/null; do sleep 2; done'
+            API_URL="http://127.0.0.1:5000/api"
+            cd ..
+          else
+            echo "Warming up live Render backend..."
+            timeout 90 bash -c 'until curl -sf https://sanjeevani-backend-keei.onrender.com/api/health >/dev/null; do sleep 3; done'
+            API_URL="https://sanjeevani-backend-keei.onrender.com/api"
+          fi
+          echo "api_url=${API_URL}" >> "$GITHUB_OUTPUT"
+
+          cd frontend
+          VITE_API_URL="${API_URL}" npm run build
+          nohup npx vite preview --host 127.0.0.1 --port 5173 > preview.log 2>&1 &
+          timeout 30 bash -c 'until curl -sf http://127.0.0.1:5173 >/dev/null; do sleep 1; done'
+
+      - name: Run Multi-Tab Chrome Session Isolation E2E Test
+        id: multitab
+        continue-on-error: true
+        env:
+          FRONTEND_URL: http://127.0.0.1:5173
+        run: |
+          cd selenium-tests
+          node tests/multi-tab-session-test.js
+
+      - name: Run Full 325-Case Selenium E2E Suite & Generate Excel Report
+        id: suite
+        continue-on-error: true
+        env:
+          FRONTEND_URL: http://127.0.0.1:5173
+          API_URL: ${{ steps.servers.outputs.api_url }}
+        run: |
+          cd selenium-tests
+          node tests/login-test.js
+          ls -lh reports/Selenium_E2E_Test_Report.xlsx
+
+      - name: Upload Selenium Excel Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-e2e-excel-report-${{ github.run_number }}
+          retention-days: 30
+          path: |
+            selenium-tests/reports/Selenium_E2E_Test_Report.xlsx
+            selenium-tests/reports/selenium-summary.json
+
+      - name: Publish Selenium Summary to GitHub Actions
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "selenium-tests/reports/selenium-summary.json";
+            const mtOutcome = "${{ steps.multitab.outcome }}";
+            if (!fs.existsSync(p)) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "# Selenium E2E Summary\nFailed before generating report.\n");
+              process.exit(0);
+            }
+            const s = JSON.parse(fs.readFileSync(p, "utf8"));
+            const md = [
+              "# Selenium Web E2E Execution Summary",
+              "",
+              "| Metric | Value |",
+              "| :--- | :--- |",
+              `| Multi-Tab Session Isolation Test | ${mtOutcome === "success" ? "PASSED (12/12 checks)" : mtOutcome} |`,
+              `| Total E2E Test Cases | ${s.total} |`,
+              `| Passed | ${s.passed} |`,
+              `| Failed | ${s.failed} |`,
+              `| Pass Rate | **${s.passRate}%** |`,
+              `| Execution Duration | ${s.durationSeconds}s |`,
+              "",
+              "**Excel Report Artifact:** `selenium-tests/reports/Selenium_E2E_Test_Report.xlsx`"
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+          '
+
+      - name: Enforce Selenium Pass Gate
+        if: always()
+        run: |
+          if [ "${{ steps.multitab.outcome }}" != "success" ] || [ "${{ steps.suite.outcome }}" != "success" ]; then
+            echo "Selenium checks failed (multitab=${{ steps.multitab.outcome }}, suite=${{ steps.suite.outcome }})."
+            exit 1
+          fi

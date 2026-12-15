@@ -1,0 +1,95 @@
+name: Baseline & Load Testing (100 VUs)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  load-test:
+    name: 100-VU 60s Baseline Load Test & Excel Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Load Test Dependencies
+        run: |
+          cd load-tests
+          npm ci || npm install
+
+      - name: Prepare Backend Target (Local or Live Render)
+        id: target
+        run: |
+          if [ -n "${{ secrets.DATABASE_URL }}" ]; then
+            cd backend
+            npm ci || npm install
+            DATABASE_URL="${{ secrets.DATABASE_URL }}" PORT=5000 nohup node server.js > backend.log 2>&1 &
+            timeout 60 bash -c 'until curl -sf http://127.0.0.1:5000/api/health >/dev/null; do sleep 2; done'
+            echo "url=http://127.0.0.1:5000" >> "$GITHUB_OUTPUT"
+          else
+            echo "Warming up live Render backend..."
+            timeout 90 bash -c 'until curl -sf https://sanjeevani-backend-keei.onrender.com/api/health >/dev/null; do sleep 3; done'
+            echo "url=https://sanjeevani-backend-keei.onrender.com" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Execute 100-VU 60s Load Test & Generate Excel Report
+        env:
+          LOAD_TARGET_URL: ${{ steps.target.outputs.url }}
+          VIRTUAL_USERS: '100'
+          DURATION_SECONDS: '60'
+        run: |
+          cd load-tests
+          node load-test.js
+          ls -lh reports/Load_Test_Results.xlsx
+
+      - name: Upload Load Test Excel Sheet Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-excel-report-${{ github.run_number }}
+          retention-days: 30
+          path: |
+            load-tests/reports/Load_Test_Results.xlsx
+            load-tests/reports/load-summary.json
+
+      - name: Publish Load Test Summary to GitHub Actions
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "load-tests/reports/load-summary.json";
+            if (!fs.existsSync(p)) {
+              console.log("No load-summary.json generated.");
+              process.exit(0);
+            }
+            const s = JSON.parse(fs.readFileSync(p, "utf8"));
+            const md = [
+              "# Baseline & Load Test Results (100 Virtual Users)",
+              "",
+              "| Metric | Value |",
+              "| :--- | :--- |",
+              `| Target URL | \`${s.targetUrl}\` |`,
+              `| Virtual Users | ${s.virtualUsers} |`,
+              `| Duration | ${s.elapsedSeconds}s (configured ${s.durationSeconds}s) |`,
+              `| Total Requests | ${s.totalRequests} |`,
+              `| Successful / Failed | ${s.successCount} / ${s.failCount} (${s.errorRate}% error) |`,
+              `| Throughput (RPS) | **${s.rps} req/sec** |`,
+              `| Min Response Time | ${s.minMs} ms |`,
+              `| Average Response Time | ${s.avgMs} ms |`,
+              `| p95 Response Time | ${s.p95Ms} ms |`,
+              `| Max Response Time | ${s.maxMs} ms |`,
+              "",
+              "**Excel Report Artifact:** `load-tests/reports/Load_Test_Results.xlsx`"
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+          '

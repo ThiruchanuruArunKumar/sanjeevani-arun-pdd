@@ -5,6 +5,7 @@ const chrome = require('selenium-webdriver/chrome');
 const { generateSeleniumExcelReport } = require('../utils/excel-reporter');
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://127.0.0.1:5173';
+const API_URL = process.env.API_URL || 'http://127.0.0.1:5000/api';
 const REPORT_PATH = path.join(__dirname, '..', 'reports', 'Selenium_E2E_Test_Report.xlsx');
 
 function assert(cond, msg) {
@@ -528,7 +529,7 @@ async function runTests() {
           const el = document.querySelector('input[type="email"]');
           el.value = email;
           const valid = el.checkValidity();
-          fetch('http://127.0.0.1:5000/api/auth/login', {
+          fetch('${API_URL}/auth/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password: pass })
@@ -756,6 +757,21 @@ async function runTests() {
         durationSeconds
       },
       REPORT_PATH
+    );
+
+    const fs = require('fs');
+    fs.writeFileSync(
+      path.join(path.dirname(REPORT_PATH), 'selenium-summary.json'),
+      JSON.stringify({
+        baseUrl: FRONTEND_URL,
+        total: summary.total,
+        passed: summary.passed,
+        failed: summary.failed,
+        skipped: summary.skipped,
+        passRate: summary.passRate,
+        durationSeconds: Number(durationSeconds.toFixed(2))
+      }, null, 2),
+      'utf8'
     );
 
     console.log('\n=== SELENIUM E2E TEST SUMMARY ===');

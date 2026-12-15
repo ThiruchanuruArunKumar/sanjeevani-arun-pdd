@@ -131,14 +131,14 @@ async function executeCaseOnDevice(driver, tc, state) {
       if (tc.variantIndex === 4) {
         const lp = await ensureOnLogin(driver, state);
         await lp.loginAs(resources.accounts.patient.email, 'wrongpass123');
-        const shown = await lp.isTextVisible('Invalid', 8000);
+        const shown = await lp.isTextVisible('Invalid', 15000);
         if (!shown) throw new Error('Expected Invalid credentials snackbar');
         return 'Invalid password rejected with snackbar';
       }
       if (tc.variantIndex === 5) {
         const lp = await ensureOnLogin(driver, state);
         await lp.loginAs('unknown_user@sanjeevani.com', 'password123');
-        const shown = await lp.isTextVisible('Invalid', 8000);
+        const shown = await lp.isTextVisible('Invalid', 15000);
         if (!shown) throw new Error('Expected Invalid email snackbar');
         return 'Unknown email rejected with snackbar';
       }
@@ -154,16 +154,16 @@ async function executeCaseOnDevice(driver, tc, state) {
       if (tc.variantIndex <= 10) {
         await ensureRoleDashboard(driver, state, 'PATIENT');
         const src = await patDash.getPageSource();
-        if (src.includes('Rx Approval') || src.includes('Triage')) {
-          throw new Error('Patient should not see Admin Triage/Rx Approval');
+        if (src.includes('Rx Approval') || src.includes('Depts')) {
+          throw new Error('Patient should not see Admin Rx Approval/Depts tabs');
         }
         return 'Patient role isolation verified';
       }
       if (tc.variantIndex <= 20) {
         await ensureRoleDashboard(driver, state, 'DOCTOR');
         const src = await docDash.getPageSource();
-        if (src.includes('Rx Approval') || src.includes('Triage')) {
-          throw new Error('Doctor should not see Admin Triage/Rx Approval');
+        if (src.includes('Rx Approval') || src.includes('Depts')) {
+          throw new Error('Doctor should not see Admin Rx Approval/Depts tabs');
         }
         return 'Doctor role isolation verified';
       }

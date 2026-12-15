@@ -349,6 +349,25 @@ async function runLoadTest() {
   };
 
   const outFile = await exportExcel(report);
+  fs.writeFileSync(
+    path.join(REPORT_DIR, 'load-summary.json'),
+    JSON.stringify({
+      targetUrl: report.targetUrl,
+      virtualUsers: report.virtualUsers,
+      durationSeconds: report.durationSeconds,
+      elapsedSeconds: Number(report.elapsedSeconds.toFixed(2)),
+      totalRequests: report.totalRequests,
+      successCount: report.successCount,
+      failCount: report.failCount,
+      errorRate: Number(report.errorRate.toFixed(2)),
+      rps: Number(report.rps.toFixed(2)),
+      minMs: Number(report.stats.min.toFixed(2)),
+      avgMs: Number(report.stats.avg.toFixed(2)),
+      p95Ms: Number(report.stats.p95.toFixed(2)),
+      maxMs: Number(report.stats.max.toFixed(2))
+    }, null, 2),
+    'utf8'
+  );
   agent.destroy();
 
   console.log('\n=== LOAD TEST SUMMARY ===');
